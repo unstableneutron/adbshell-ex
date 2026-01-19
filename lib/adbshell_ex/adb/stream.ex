@@ -34,14 +34,30 @@ defmodule AdbShellEx.ADB.Stream do
   @spec open(pid(), String.t(), timeout()) :: {:ok, stream_ref()} | {:error, term()}
   def open(conn, service, timeout \\ 10_000) do
     # Start stream with pending status and no remote_id
-    {:ok, pid} = start_link(conn: conn, service: service, timeout: timeout)
-    
-    # Wait for stream to become ready (receives OKAY) or fail
-    case wait_ready(pid, timeout) do
-      :ok -> {:ok, pid}
-      {:error, _} = error ->
-        GenServer.stop(pid, :normal)
-        error
+    prev_flag = Process.flag(:trap_exit, true)
+
+    start_result = start_link(conn: conn, service: service, timeout: timeout)
+
+    Process.flag(:trap_exit, prev_flag)
+
+    case start_result do
+      {:ok, pid} ->
+        # Wait for stream to become ready (receives OKAY) or fail
+        case wait_ready(pid, timeout) do
+          :ok -> {:ok, pid}
+          {:error, _} = error ->
+            GenServer.stop(pid, :normal)
+            error
+        end
+
+      {:error, reason} ->
+        receive do
+          {:EXIT, _pid, ^reason} -> :ok
+        after
+          0 -> :ok
+        end
+
+        {:error, reason}
     end
   end
 
@@ -103,9 +119,6 @@ defmodule AdbShellEx.ADB.Stream do
     # Request a local_id from the connection and register before sending OPEN
     case Connection.open_stream(conn, service, timeout) do
       {:ok, %{local_id: local_id}} ->
-        # Register stream before OPEN is fully processed
-        Connection.register_stream(conn, local_id, self())
-        
         state = %__MODULE__{
           conn: conn,
           local_id: local_id,

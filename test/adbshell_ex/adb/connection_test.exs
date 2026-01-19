@@ -218,6 +218,27 @@ defmodule AdbShellEx.ADB.ConnectionTest do
     end
   end
 
+  describe "open_stream/3" do
+    test "registers caller before routing packets" do
+      {:ok, pid} = Connection.start_link(transport: MockTransport)
+
+      assert {:ok, %{local_id: local_id}} = Connection.open_stream(pid, "shell:ls", 1000)
+
+      packet = %Packet{
+        cmd: Protocol.cmd_okay(),
+        arg0: 2,
+        arg1: local_id,
+        data: <<>>
+      }
+
+      Connection.route_packet(pid, packet)
+
+      assert_receive {:adb_packet, ^packet}, 100
+
+      Connection.close(pid)
+    end
+  end
+
   describe "handle_info/2" do
     test "handles transport_data and parses packets" do
       {:ok, pid} = Connection.start_link(transport: MockTransport)

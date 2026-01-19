@@ -1,6 +1,7 @@
 defmodule AdbShellEx.ADB.FileSync.Push do
   @moduledoc "Push files to Android device"
 
+  alias AdbShellEx.ADB.Connection
   alias AdbShellEx.ADB.Stream
   alias AdbShellEx.ADB.FileSync.Protocol
 
@@ -23,7 +24,7 @@ defmodule AdbShellEx.ADB.FileSync.Push do
 
     with {:ok, data} <- File.read(local_path),
          {:ok, stream} <- Stream.open(conn, "sync:", timeout) do
-      result = do_push(stream, remote_path, data, mode, mtime, timeout)
+      result = do_push(stream, remote_path, data, mode, mtime, timeout, chunk_size(conn))
       send_quit(stream)
       Stream.close(stream)
       result
@@ -38,7 +39,7 @@ defmodule AdbShellEx.ADB.FileSync.Push do
     timeout = Keyword.get(opts, :timeout, 60_000)
 
     with {:ok, stream} <- Stream.open(conn, "sync:", timeout) do
-      result = do_push(stream, remote_path, data, mode, mtime, timeout)
+      result = do_push(stream, remote_path, data, mode, mtime, timeout, chunk_size(conn))
       send_quit(stream)
       Stream.close(stream)
       result
@@ -47,12 +48,12 @@ defmodule AdbShellEx.ADB.FileSync.Push do
 
   # Private
 
-  defp do_push(stream, remote_path, data, mode, mtime, timeout) do
+  defp do_push(stream, remote_path, data, mode, mtime, timeout, chunk_size) do
     # Send SEND command
     :ok = Stream.write(stream, Protocol.encode_send(remote_path, mode), timeout)
 
     # Send DATA chunks
-    chunks = chunk_data(data, @max_chunk_size)
+    chunks = chunk_data(data, chunk_size)
     Enum.each(chunks, fn chunk ->
       Stream.write(stream, Protocol.encode_data(chunk), timeout)
     end)
@@ -100,5 +101,17 @@ defmodule AdbShellEx.ADB.FileSync.Push do
 
   defp send_quit(stream) do
     Stream.write(stream, Protocol.encode_quit(), 1000)
+  end
+
+  defp chunk_size(conn) do
+    max_payload = Connection.max_payload(conn)
+
+    payload_limit =
+      case max_payload do
+        payload when is_integer(payload) and payload > 0 -> max(div(payload, 2), 1)
+        _ -> @max_chunk_size
+      end
+
+    min(@max_chunk_size, payload_limit)
   end
 end

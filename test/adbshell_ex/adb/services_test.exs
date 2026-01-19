@@ -20,8 +20,9 @@ defmodule AdbShellEx.ADB.ServicesTest do
       }}
     end
 
-    def handle_call({:open_stream, service}, _from, state) do
+    def handle_call({:open_stream, service}, from, state) do
       if state.test_pid, do: send(state.test_pid, {:open_stream, service})
+      if state.test_pid, do: send(state.test_pid, {:stream_registered, elem(from, 0)})
       {:reply, {:ok, %{local_id: 1, remote_id: 2}}, state}
     end
 

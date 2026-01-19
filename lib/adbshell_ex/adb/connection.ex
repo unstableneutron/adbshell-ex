@@ -66,6 +66,9 @@ defmodule AdbShellEx.ADB.Connection do
     GenServer.cast(conn, {:register_stream, local_id, stream_pid})
   end
 
+  @spec max_payload(pid()) :: non_neg_integer() | nil
+  def max_payload(conn), do: GenServer.call(conn, :max_payload)
+
   @spec unregister_stream(pid(), non_neg_integer()) :: :ok
   def unregister_stream(conn, local_id) do
     GenServer.cast(conn, {:unregister_stream, local_id})
@@ -105,7 +108,7 @@ defmodule AdbShellEx.ADB.Connection do
     end
   end
 
-  def handle_call({:open_stream, service}, _from, state) do
+  def handle_call({:open_stream, service}, from, state) do
     local_id = state.next_local_id
 
     packet = %Packet{
@@ -115,19 +118,26 @@ defmodule AdbShellEx.ADB.Connection do
       data: service <> <<0>>
     }
 
+    stream_pid = elem(from, 0)
+    state = register_stream_in_state(state, local_id, stream_pid)
+
     case send_raw(state, Packet.encode(packet)) do
       :ok ->
         new_state = %{state | next_local_id: local_id + 1}
         {:reply, {:ok, %{local_id: local_id}}, new_state}
 
       {:error, _} = error ->
-        {:reply, error, state}
+        {:reply, error, unregister_stream_in_state(state, local_id)}
     end
   end
 
   def handle_call({:send_packet, packet}, _from, state) do
     result = send_raw(state, Packet.encode(packet))
     {:reply, result, state}
+  end
+
+  def handle_call(:max_payload, _from, state) do
+    {:reply, state.max_payload, state}
   end
 
   @impl true
@@ -144,16 +154,23 @@ defmodule AdbShellEx.ADB.Connection do
   end
 
   def handle_cast({:register_stream, local_id, stream_pid}, state) do
-    ref = Process.monitor(stream_pid)
-    streams = Map.put(state.streams, local_id, {stream_pid, nil})
-    stream_monitors = Map.put(state.stream_monitors, ref, local_id)
-    {:noreply, %{state | streams: streams, stream_monitors: stream_monitors}}
+    {:noreply, register_stream_in_state(state, local_id, stream_pid)}
   end
 
   def handle_cast({:unregister_stream, local_id}, state) do
+    {:noreply, unregister_stream_in_state(state, local_id)}
+  end
+
+  defp register_stream_in_state(state, local_id, stream_pid) do
+    ref = Process.monitor(stream_pid)
+    streams = Map.put(state.streams, local_id, {stream_pid, nil})
+    stream_monitors = Map.put(state.stream_monitors, ref, local_id)
+    %{state | streams: streams, stream_monitors: stream_monitors}
+  end
+
+  defp unregister_stream_in_state(state, local_id) do
     streams = Map.delete(state.streams, local_id)
 
-    # Find and remove the monitor for this stream
     {ref_to_remove, stream_monitors} =
       Enum.reduce(state.stream_monitors, {nil, state.stream_monitors}, fn {ref, id}, {found, acc} ->
         if id == local_id do
@@ -165,7 +182,7 @@ defmodule AdbShellEx.ADB.Connection do
 
     if ref_to_remove, do: Process.demonitor(ref_to_remove, [:flush])
 
-    {:noreply, %{state | streams: streams, stream_monitors: stream_monitors}}
+    %{state | streams: streams, stream_monitors: stream_monitors}
   end
 
   @impl true

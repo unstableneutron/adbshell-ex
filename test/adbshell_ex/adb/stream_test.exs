@@ -13,7 +13,16 @@ defmodule AdbShellEx.ADB.StreamTest do
     end
 
     def init(opts) do
-      {:ok, %{test_pid: Keyword.get(opts, :test_pid), sent_packets: []}}
+      {:ok,
+       %{
+         test_pid: Keyword.get(opts, :test_pid),
+         sent_packets: [],
+         open_stream_result: Keyword.get(opts, :open_stream_result, {:ok, %{local_id: 1}})
+       }}
+    end
+
+    def handle_call({:open_stream, _service}, _from, state) do
+      {:reply, state.open_stream_result, state}
     end
 
     def handle_call({:send_packet, packet}, _from, state) do
@@ -33,6 +42,16 @@ defmodule AdbShellEx.ADB.StreamTest do
   defp start_mock_conn(opts \\ []) do
     {:ok, conn} = MockConnection.start_link(opts)
     conn
+  end
+
+  describe "open/3" do
+    test "returns error when open_stream fails" do
+      conn = start_mock_conn(open_stream_result: {:error, :open_failed})
+
+      assert {:error, :open_failed} = Stream.open(conn, "shell:ls", 100)
+
+      GenServer.stop(conn)
+    end
   end
 
   describe "start_link/1 and init/1" do
