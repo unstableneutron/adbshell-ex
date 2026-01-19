@@ -1,0 +1,120 @@
+# mise.toml - Project dependencies managed by mise
+# https://mise.jdx.dev/
+
+[tools]
+# Java - needed for Android SDK tools
+java = "21"
+
+[env]
+# Android SDK paths (when using brew android-commandlinetools)
+ANDROID_HOME = "{{env.HOME}}/Library/Android/sdk"
+ANDROID_SDK_ROOT = "{{env.HOME}}/Library/Android/sdk"
+
+[tasks.test]
+description = "Run all unit tests"
+run = "mix test"
+
+[tasks."test:integration"]
+description = "Run all integration tests against Android device"
+run = "mix test test/integration/ --include integration"
+depends = ["check:adb"]
+
+[tasks."test:ui"]
+description = "Run UI automation tests"
+run = "mix test test/integration/ui_automation_test.exs --include integration"
+depends = ["check:adb"]
+
+[tasks."test:screenshot"]
+description = "Run screenshot tests"
+run = "mix test test/integration/screenshot_test.exs --include integration"
+depends = ["check:adb"]
+
+[tasks."test:file-transfer"]
+description = "Run file transfer tests"
+run = "mix test test/integration/file_transfer_test.exs --include integration"
+depends = ["check:adb"]
+
+[tasks."test:usb"]
+description = "Run USB transport tests (requires physical device)"
+run = "mix test test/integration/usb_test.exs --include usb"
+
+[tasks."check:adb"]
+description = "Check if ADB device is available"
+run = """
+#!/bin/bash
+if adb devices | grep -q "device$"; then
+  echo "✅ ADB device found"
+  adb devices -l
+else
+  echo "❌ No ADB device connected"
+  echo ""
+  echo "To connect:"
+  echo "  1. Start emulator: mise run emulator:start"
+  echo "  2. Or connect physical device with USB debugging"
+  exit 1
+fi
+"""
+
+[tasks."emulator:setup"]
+description = "Install Android emulator and system image (requires brew)"
+run = """
+#!/bin/bash
+set -e
+
+echo "📦 Installing Android command-line tools..."
+brew install --cask android-commandlinetools
+
+export ANDROID_HOME="$HOME/Library/Android/sdk"
+export PATH="$PATH:/opt/homebrew/share/android-commandlinetools/cmdline-tools/latest/bin"
+
+echo "📦 Installing SDK components..."
+mkdir -p "$ANDROID_HOME"
+yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses || true
+sdkmanager --sdk_root="$ANDROID_HOME" "emulator" "platform-tools" "platforms;android-34" "system-images;android-34;google_apis;arm64-v8a"
+
+echo "📱 Creating AVD..."
+echo "no" | avdmanager create avd -n adbshell_test -k "system-images;android-34;google_apis;arm64-v8a" -d pixel_6 --force
+
+echo "✅ Setup complete! Run: mise run emulator:start"
+"""
+
+[tasks."emulator:start"]
+description = "Start Android emulator"
+run = """
+#!/bin/bash
+export ANDROID_HOME="$HOME/Library/Android/sdk"
+export PATH="$PATH:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools"
+
+if ! [ -f "$ANDROID_HOME/emulator/emulator" ]; then
+  echo "❌ Emulator not found. Run: mise run emulator:setup"
+  exit 1
+fi
+
+echo "🚀 Starting emulator..."
+$ANDROID_HOME/emulator/emulator -avd adbshell_test -no-window -no-audio &
+EMULATOR_PID=$!
+echo "Emulator PID: $EMULATOR_PID"
+
+echo "⏳ Waiting for device to boot..."
+adb wait-for-device
+adb shell 'while [[ -z $(getprop sys.boot_completed) ]]; do sleep 1; done'
+
+echo "🔌 Enabling TCP/IP mode..."
+adb tcpip 5555
+sleep 2
+
+echo "✅ Emulator ready! Connect with: adb connect localhost:5555"
+echo "   Run tests with: ADB_HOST=localhost mise run test:integration"
+"""
+
+[tasks."emulator:stop"]
+description = "Stop Android emulator"
+run = """
+#!/bin/bash
+adb emu kill 2>/dev/null || pkill -f "emulator.*adbshell_test" || echo "No emulator running"
+echo "✅ Emulator stopped"
+"""
+
+[tasks."adb:tcpip"]
+description = "Enable ADB over TCP on connected device"
+run = "adb tcpip 5555 && echo '✅ TCP mode enabled on port 5555'"
