@@ -1,0 +1,34 @@
+# Build artifacts
+/_build/
+/deps/
+
+# Crash dumps
+erl_crash.dump
+
+# Documentation
+/docs/
+
+# Test coverage
+/cover/
+
+# Dialyzer
+/priv/plts/
+
+# Temporary files
+/tmp/
+
+# Editor/IDE
+.elixir_ls/
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Environment variables
+.env
+.env.local

@@ -1,0 +1,4 @@
+%{
+  "stream_data": {:hex, :stream_data, "1.2.0", "58dd3f9e88afe27dc38bef26fce0c84a9e7a96772b2925c7b32cd2435697a52b", [:mix], [], "hexpm", "eb5c546ee3466920314643edf68943a5b14b32d1da9fe01698dc92b73f89a9ed"},
+  "usb": {:hex, :usb, "0.2.1", "b44accc9aea593479324a7a41ee143f1ecc46f76f62e686431d92f7e8748773e", [:rebar3], [], "hexpm", "705224f3f3f2a440304c5c52d6a392bf533504c30326260af3fce10a75cc9c35"},
+}
